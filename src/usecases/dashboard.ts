@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, lt, ne } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { backlogItems, feedItems, projects, tasks } from "@/db/schema";
 
@@ -16,10 +16,9 @@ export async function getDashboardData(userId: string) {
     completedThisWeek,
     activeProjectList,
     inProgressBacklogItems,
-    overdueTaskCount,
     recentUnreadFeedItems,
     unreadFeedCount,
-  ] = await Promise.all([
+  ] = await db.batch([
     db.query.tasks.findMany({
       where: and(eq(tasks.userId, userId), eq(tasks.dueDate, today), ne(tasks.status, "done")),
       with: { project: true },
@@ -54,10 +53,6 @@ export async function getDashboardData(userId: string) {
       with: { category: true },
       orderBy: (backlogItems, { desc }) => [desc(backlogItems.updatedAt)],
     }),
-    db
-      .select({ value: count() })
-      .from(tasks)
-      .where(and(eq(tasks.userId, userId), lt(tasks.dueDate, today), ne(tasks.status, "done"))),
     db.query.feedItems.findMany({
       where: and(eq(feedItems.userId, userId), eq(feedItems.isRead, false)),
       with: { source: { columns: { name: true, sourceType: true } } },
@@ -70,29 +65,33 @@ export async function getDashboardData(userId: string) {
       .where(and(eq(feedItems.userId, userId), eq(feedItems.isRead, false))),
   ]);
 
-  const activeProjects = await Promise.all(
-    activeProjectList.map(async (project) => {
-      const [taskCountResult] = await db
-        .select({ value: count() })
-        .from(tasks)
-        .where(and(eq(tasks.userId, userId), eq(tasks.projectId, project.id)));
+  // Aggregate per-project task/done counts in a single grouped query instead of
+  // issuing two count queries per project. Projects with no tasks are absent from
+  // the result set, so callers must fall back to 0.
+  const projectIds = activeProjectList.map((project) => project.id);
 
-      const [doneCountResult] = await db
-        .select({ value: count() })
-        .from(tasks)
-        .where(
-          and(eq(tasks.userId, userId), eq(tasks.projectId, project.id), eq(tasks.status, "done")),
-        );
+  const projectStatRows =
+    projectIds.length > 0
+      ? await db
+          .select({
+            projectId: tasks.projectId,
+            taskCount: count(),
+            doneCount: count(sql`case when ${tasks.status} = 'done' then 1 end`),
+          })
+          .from(tasks)
+          .where(and(eq(tasks.userId, userId), inArray(tasks.projectId, projectIds)))
+          .groupBy(tasks.projectId)
+      : [];
 
-      return {
-        id: project.id,
-        name: project.name,
-        color: project.color,
-        taskCount: taskCountResult.value,
-        doneCount: doneCountResult.value,
-      };
-    }),
-  );
+  const projectStatsById = new Map(projectStatRows.map((row) => [row.projectId, row]));
+
+  const activeProjects = activeProjectList.map((project) => ({
+    id: project.id,
+    name: project.name,
+    color: project.color,
+    taskCount: projectStatsById.get(project.id)?.taskCount ?? 0,
+    doneCount: projectStatsById.get(project.id)?.doneCount ?? 0,
+  }));
 
   return {
     todayTasks,
@@ -101,7 +100,7 @@ export async function getDashboardData(userId: string) {
     completedThisWeek: completedThisWeek[0].value,
     activeProjects,
     inProgressBacklogItems,
-    overdueTaskCount: overdueTaskCount[0].value,
+    overdueTaskCount: overdueTasks.length,
     recentUnreadFeedItems,
     unreadFeedCount: unreadFeedCount[0].value,
   };

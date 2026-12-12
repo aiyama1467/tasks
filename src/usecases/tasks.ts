@@ -50,6 +50,16 @@ export async function getTasksByProject(
   });
 }
 
+export async function getTaskById(userId: string, id: string) {
+  return db.query.tasks.findFirst({
+    where: and(eq(tasks.id, id), eq(tasks.userId, userId)),
+    with: {
+      project: { columns: { name: true } },
+      subtasks: { columns: { id: true, title: true, completed: true, position: true } },
+    },
+  });
+}
+
 type TaskRow = Awaited<ReturnType<typeof getTasks>>[number];
 
 export function mapTaskRow(t: TaskRow) {
@@ -84,15 +94,19 @@ export async function createTask(
     projectId?: string;
   },
 ) {
-  await db.insert(tasks).values({
-    userId,
-    title: data.title,
-    description: data.description || null,
-    status: data.status || "todo",
-    priority: data.priority || "medium",
-    dueDate: data.dueDate || null,
-    projectId: data.projectId || null,
-  });
+  const [created] = await db
+    .insert(tasks)
+    .values({
+      userId,
+      title: data.title,
+      description: data.description || null,
+      status: data.status || "todo",
+      priority: data.priority || "medium",
+      dueDate: data.dueDate || null,
+      projectId: data.projectId || null,
+    })
+    .returning({ id: tasks.id });
+  return created;
 }
 
 export async function updateTask(
