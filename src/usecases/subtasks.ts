@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { subtasks } from "@/db/schema";
+import { subtasks, tasks } from "@/db/schema";
 
 export type SubtaskRow = {
   id: string;
@@ -21,6 +21,13 @@ export async function createSubtask(
   userId: string,
   data: { taskId: string; title: string },
 ): Promise<SubtaskRow> {
+  // 親タスクが本人のものかを確認する。他ユーザーのタスクにサブタスクを紐づけさせない。
+  const parent = await db.query.tasks.findFirst({
+    where: and(eq(tasks.id, data.taskId), eq(tasks.userId, userId)),
+    columns: { id: true },
+  });
+  if (!parent) throw new Error("Task not found");
+
   const existing = await db.query.subtasks.findMany({
     where: and(eq(subtasks.taskId, data.taskId), eq(subtasks.userId, userId)),
     columns: { position: true },
