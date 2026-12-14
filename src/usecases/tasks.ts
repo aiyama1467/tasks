@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { tasks } from "@/db/schema";
+import { subtasks, tasks } from "@/db/schema";
+import { getProjectById } from "@/usecases/projects";
 
 export async function getTasks(userId: string, filters?: { status?: string; priority?: string }) {
   const conditions = [eq(tasks.userId, userId)];
@@ -18,7 +19,10 @@ export async function getTasks(userId: string, filters?: { status?: string; prio
     where: and(...conditions),
     with: {
       project: { columns: { name: true } },
-      subtasks: { columns: { id: true, title: true, completed: true, position: true } },
+      subtasks: {
+        where: eq(subtasks.userId, userId),
+        columns: { id: true, title: true, completed: true, position: true },
+      },
     },
     orderBy: [asc(tasks.status), desc(tasks.createdAt)],
   });
@@ -44,7 +48,10 @@ export async function getTasksByProject(
     where: and(...conditions),
     with: {
       project: { columns: { name: true } },
-      subtasks: { columns: { id: true, title: true, completed: true, position: true } },
+      subtasks: {
+        where: eq(subtasks.userId, userId),
+        columns: { id: true, title: true, completed: true, position: true },
+      },
     },
     orderBy: (tasks, { asc, desc }) => [asc(tasks.status), desc(tasks.createdAt)],
   });
@@ -55,7 +62,10 @@ export async function getTaskById(userId: string, id: string) {
     where: and(eq(tasks.id, id), eq(tasks.userId, userId)),
     with: {
       project: { columns: { name: true } },
-      subtasks: { columns: { id: true, title: true, completed: true, position: true } },
+      subtasks: {
+        where: eq(subtasks.userId, userId),
+        columns: { id: true, title: true, completed: true, position: true },
+      },
     },
   });
 }
@@ -83,6 +93,14 @@ export function mapTaskRow(t: TaskRow) {
   };
 }
 
+// projectId が指定された場合、そのプロジェクトが本人のものかを確認する。
+// 他ユーザーのプロジェクトに紐づけると with: { project } 経由で名前が読めてしまうため。
+async function assertProjectOwned(userId: string, projectId: string | null | undefined) {
+  if (!projectId) return;
+  const project = await getProjectById(userId, projectId);
+  if (!project) throw new Error("Project not found");
+}
+
 export async function createTask(
   userId: string,
   data: {
@@ -94,6 +112,7 @@ export async function createTask(
     projectId?: string;
   },
 ) {
+  await assertProjectOwned(userId, data.projectId);
   const [created] = await db
     .insert(tasks)
     .values({
@@ -121,6 +140,7 @@ export async function updateTask(
     projectId?: string | null;
   },
 ) {
+  await assertProjectOwned(userId, data.projectId);
   await db
     .update(tasks)
     .set({ ...data, updatedAt: new Date() })
