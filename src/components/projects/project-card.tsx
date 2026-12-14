@@ -13,7 +13,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LabelBadge } from "@/components/ui/label-badge";
-import { Progress } from "@/components/ui/progress";
 import { PROJECT_STATUS_OPTIONS } from "@/lib/constants";
 import type { ProjectData } from "./project-form";
 
@@ -27,17 +26,12 @@ const COLOR_MAP: Record<string, string> = {
 };
 
 interface ProjectCardProps {
-  project: ProjectData & {
-    taskCount: number;
-    doneCount: number;
-  };
+  project: ProjectData;
   onEdit: (project: ProjectData) => void;
 }
 
 export function ProjectCard({ project, onEdit }: ProjectCardProps) {
   const [isPending, startTransition] = useTransition();
-  const progress =
-    project.taskCount > 0 ? Math.round((project.doneCount / project.taskCount) * 100) : 0;
 
   const handleDelete = () => {
     startTransition(async () => {
@@ -73,20 +67,11 @@ export function ProjectCard({ project, onEdit }: ProjectCardProps) {
           </DropdownMenu>
         </div>
       </CardHeader>
-      <CardContent>
-        {project.description && (
-          <p className="mb-3 text-sm text-muted-foreground line-clamp-2">{project.description}</p>
-        )}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">
-              {project.doneCount} / {project.taskCount} タスク完了
-            </span>
-            <span className="font-medium">{progress}%</span>
-          </div>
-          <Progress value={progress} className="h-2" />
-        </div>
-      </CardContent>
+      {project.description && (
+        <CardContent>
+          <p className="text-sm text-muted-foreground line-clamp-2">{project.description}</p>
+        </CardContent>
+      )}
     </Card>
   );
 }
