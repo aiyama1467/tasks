@@ -4,13 +4,8 @@ import { useState } from "react";
 import { ProjectCard } from "./project-card";
 import { type ProjectData, ProjectForm } from "./project-form";
 
-interface ProjectWithStats extends ProjectData {
-  taskCount: number;
-  doneCount: number;
-}
-
 interface ProjectListProps {
-  projects: ProjectWithStats[];
+  projects: ProjectData[];
 }
 
 export function ProjectList({ projects }: ProjectListProps) {
