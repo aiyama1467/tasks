@@ -3,7 +3,8 @@ import { createBacklogItem, deleteBacklogItem, updateBacklogItem } from "@/useca
 import { createProject, deleteProject, getProjectById, updateProject } from "@/usecases/projects";
 import { createSubtask, deleteSubtask, toggleSubtask, updateSubtask } from "@/usecases/subtasks";
 import { createTask, deleteTask, getTaskById, updateTask } from "@/usecases/tasks";
-import { withUser } from "./util";
+import { resolveCategoryId } from "./category";
+import { ToolError, withUser } from "./util";
 
 /**
  * MCP 経由で公開する書き込みツール(create / update / delete)。
@@ -207,12 +208,13 @@ export function registerWriteTools(server: any) {
   // ---------- Backlog ----------
   server.tool(
     "create_backlog",
-    "Creates a backlog item (something to read/watch/play etc). Returns the new id.",
+    "Creates a backlog item (something to read/watch/play etc). Returns the new id. " +
+      'Specify the category by "categoryId" or "category" (name); exactly one is required. ' +
+      "Use list_backlog_categories to see available categories.",
     {
       title: z.string().min(1).describe("Title (required)."),
-      categoryId: z
-        .string()
-        .describe("Category id (uuid, required). Use list_backlog to discover."),
+      categoryId: z.uuid().optional().describe("Category id (uuid)."),
+      category: z.string().min(1).optional().describe('Category name (e.g. "本").'),
       description: z.string().optional(),
       status: z.enum(["not_started", "in_progress", "completed"]).optional(),
       priority: z.enum(["low", "medium", "high"]).optional(),
@@ -223,14 +225,23 @@ export function registerWriteTools(server: any) {
         userId,
         args: {
           title: string;
-          categoryId: string;
+          categoryId?: string;
+          category?: string;
           description?: string;
           status?: string;
           priority?: string;
           url?: string;
         },
       ) => {
-        const created = await createBacklogItem(userId, args);
+        const { category: _category, categoryId: _categoryId, ...rest } = args;
+        const categoryId = await resolveCategoryId(args);
+        if (!categoryId) {
+          throw new ToolError(
+            'A category is required: pass "categoryId" or "category". ' +
+              "Use list_backlog_categories to see available categories.",
+          );
+        }
+        const created = await createBacklogItem(userId, { ...rest, categoryId });
         return { created: true, id: created?.id };
       },
     ),
@@ -238,12 +249,14 @@ export function registerWriteTools(server: any) {
 
   server.tool(
     "update_backlog",
-    "Updates fields of an existing backlog item. Only the provided fields are changed.",
+    "Updates fields of an existing backlog item. Only the provided fields are changed. " +
+      'To change the category, pass "categoryId" or "category" (name), not both.',
     {
       id: z.string().describe("Backlog item id (uuid) to update."),
       title: z.string().min(1).optional(),
       description: z.string().optional(),
-      categoryId: z.string().optional(),
+      categoryId: z.uuid().optional().describe("Category id (uuid)."),
+      category: z.string().min(1).optional().describe('Category name (e.g. "本").'),
       status: z.enum(["not_started", "in_progress", "completed"]).optional(),
       priority: z.enum(["low", "medium", "high"]).optional(),
       rating: z.number().int().min(1).max(5).nullable().optional().describe("1-5, or null."),
@@ -257,14 +270,16 @@ export function registerWriteTools(server: any) {
           title?: string;
           description?: string;
           categoryId?: string;
+          category?: string;
           status?: string;
           priority?: string;
           rating?: number | null;
           url?: string | null;
         },
       ) => {
-        const { id, ...data } = args;
-        await updateBacklogItem(userId, id, data);
+        const { id, category: _category, categoryId: _categoryId, ...data } = args;
+        const categoryId = await resolveCategoryId(args);
+        await updateBacklogItem(userId, id, categoryId ? { ...data, categoryId } : data);
         return { updated: true, id };
       },
     ),

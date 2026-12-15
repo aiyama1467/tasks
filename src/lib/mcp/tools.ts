@@ -4,6 +4,7 @@ import { getDashboardData } from "@/usecases/dashboard";
 import { getFeedItems } from "@/usecases/feeds";
 import { getProjectById, getProjects, getProjectTaskStats } from "@/usecases/projects";
 import { getTaskById, getTasks, getTasksByProject, mapTaskRow } from "@/usecases/tasks";
+import { resolveCategoryId } from "./category";
 import { withUser } from "./util";
 import { registerWriteTools } from "./write-tools";
 
@@ -123,14 +124,20 @@ export function registerTools(server: any) {
         .enum(["all", "not_started", "in_progress", "completed"])
         .optional()
         .describe('Filter by status, or "all" (default).'),
-      categoryId: z.string().optional().describe("Filter by category id (uuid)."),
+      categoryId: z.uuid().optional().describe("Filter by category id (uuid)."),
+      category: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Filter by category name (e.g. "本"). Alternative to categoryId.'),
     },
-    withUser(async (userId, args: { status?: string; categoryId?: string }) => {
+    withUser(async (userId, args: { status?: string; categoryId?: string; category?: string }) => {
       const [items, categories] = await Promise.all([getBacklogItems(userId), getCategories()]);
+      const categoryId = await resolveCategoryId(args, categories);
       const categoryName = new Map(categories.map((c) => [c.id, c.name]));
       const filtered = items.filter((item) => {
         if (args.status && args.status !== "all" && item.status !== args.status) return false;
-        if (args.categoryId && item.categoryId !== args.categoryId) return false;
+        if (categoryId && item.categoryId !== categoryId) return false;
         return true;
       });
       const mapped = filtered.map((item) => ({
@@ -143,9 +150,24 @@ export function registerTools(server: any) {
         url: item.url,
         startedAt: item.startedAt,
         completedAt: item.completedAt,
+        categoryId: item.categoryId,
         category: categoryName.get(item.categoryId) ?? null,
       }));
       return { count: mapped.length, backlog: mapped };
+    }),
+  );
+
+  server.tool(
+    "list_backlog_categories",
+    "Lists the backlog categories (id and name). Read-only. " +
+      "Use the id or name as categoryId / category in create_backlog, update_backlog and list_backlog.",
+    {},
+    withUser(async () => {
+      const categories = await getCategories();
+      return {
+        count: categories.length,
+        categories: categories.map((c) => ({ id: c.id, name: c.name })),
+      };
     }),
   );
 
