@@ -4,7 +4,7 @@ import { getBacklogItems, getCategories } from "@/usecases/backlog";
 import { getDashboardData } from "@/usecases/dashboard";
 import { getFeedItems } from "@/usecases/feeds";
 import { getProjectById, getProjects, getProjectTaskStats } from "@/usecases/projects";
-import { getTaskById, getTasks, getTasksByProject, mapTaskRow } from "@/usecases/tasks";
+import { countTasks, getTaskById, getTasks, getTasksByProject, mapTaskRow } from "@/usecases/tasks";
 import { resolveCategoryId } from "./category";
 import { withUser } from "./util";
 import { registerWriteTools } from "./write-tools";
@@ -29,13 +29,20 @@ function mapFeedItem(item: FeedRow) {
   };
 }
 
+// list_tasks で一度に返すタスク数。全件だとレスポンスが大きくなりすぎるため上限を設ける。
+const LIST_TASKS_DEFAULT_LIMIT = 50;
+const LIST_TASKS_MAX_LIMIT = 100;
+
 export function registerTools(server: McpServer) {
   server.registerTool(
     "list_tasks",
     {
       description:
         "Lists the authenticated user's tasks. Read-only. By default returns active (not done) tasks. " +
-        "Each task includes its project name and subtask progress.",
+        "Each task includes its project name and subtask progress. " +
+        `Results are paginated: returns up to \`limit\` tasks (default ${LIST_TASKS_DEFAULT_LIMIT}, max ${LIST_TASKS_MAX_LIMIT}). ` +
+        "When `hasMore` is true, call again with `offset` set to `nextOffset` to get the next page. " +
+        "`total` is the number of tasks matching the filters; pass `limit: 0` to get only the count.",
       inputSchema: z.object({
         status: z
           .enum(["active", "all", "todo", "in_progress", "done"])
@@ -47,13 +54,50 @@ export function registerTools(server: McpServer) {
           .enum(["all", "low", "medium", "high"])
           .optional()
           .describe('Filter by priority, or "all" for any priority.'),
+        limit: z
+          .number()
+          .int()
+          .min(0)
+          .max(LIST_TASKS_MAX_LIMIT)
+          .optional()
+          .describe(
+            `Maximum number of tasks to return (default ${LIST_TASKS_DEFAULT_LIMIT}, max ${LIST_TASKS_MAX_LIMIT}). Use 0 to get only \`total\`.`,
+          ),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Number of tasks to skip (default 0). Pass the previous response's `nextOffset` to get the next page.",
+          ),
       }),
     },
-    withUser(async (userId, args: { status?: string; priority?: string }) => {
-      const rows = await getTasks(userId, { status: args.status, priority: args.priority });
-      const tasks = rows.map(mapTaskRow);
-      return { count: tasks.length, tasks };
-    }),
+    withUser(
+      async (
+        userId,
+        args: { status?: string; priority?: string; limit?: number; offset?: number },
+      ) => {
+        const filters = { status: args.status, priority: args.priority };
+        const limit = args.limit ?? LIST_TASKS_DEFAULT_LIMIT;
+        const offset = args.offset ?? 0;
+        const [total, rows] = await Promise.all([
+          countTasks(userId, filters),
+          limit > 0 ? getTasks(userId, filters, { limit, offset }) : Promise.resolve([]),
+        ]);
+        const tasks = rows.map(mapTaskRow);
+        const nextOffset = offset + tasks.length;
+        const hasMore = limit > 0 && nextOffset < total;
+        return {
+          total,
+          count: tasks.length,
+          offset,
+          hasMore,
+          nextOffset: hasMore ? nextOffset : null,
+          tasks,
+        };
+      },
+    ),
   );
 
   server.registerTool(

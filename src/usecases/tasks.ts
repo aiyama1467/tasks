@@ -1,9 +1,11 @@
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { subtasks, tasks } from "@/db/schema";
 import { getProjectById } from "@/usecases/projects";
 
-export async function getTasks(userId: string, filters?: { status?: string; priority?: string }) {
+type TaskFilters = { status?: string; priority?: string };
+
+function buildTaskConditions(userId: string, filters?: TaskFilters) {
   const conditions = [eq(tasks.userId, userId)];
   // status 未指定/"active" は完了を除いた未完了タスクを表示する。"all" は全件。
   if (!filters?.status || filters.status === "active") {
@@ -14,9 +16,20 @@ export async function getTasks(userId: string, filters?: { status?: string; prio
   if (filters?.priority && filters.priority !== "all") {
     conditions.push(eq(tasks.priority, filters.priority));
   }
+  return and(...conditions);
+}
 
+/**
+ * タスク一覧を返す。page を省略すると条件に合う全件を返す(タスク一覧画面の既定の動き)。
+ * 並び順は status → createdAt(新しい順) → id で固定し、ページをまたいでも順番が変わらないようにしている。
+ */
+export async function getTasks(
+  userId: string,
+  filters?: TaskFilters,
+  page?: { limit?: number; offset?: number },
+) {
   return db.query.tasks.findMany({
-    where: and(...conditions),
+    where: buildTaskConditions(userId, filters),
     with: {
       project: { columns: { name: true } },
       subtasks: {
@@ -24,8 +37,19 @@ export async function getTasks(userId: string, filters?: { status?: string; prio
         columns: { id: true, title: true, completed: true, position: true },
       },
     },
-    orderBy: [asc(tasks.status), desc(tasks.createdAt)],
+    orderBy: [asc(tasks.status), desc(tasks.createdAt), asc(tasks.id)],
+    limit: page?.limit,
+    offset: page?.offset,
   });
+}
+
+/** getTasks と同じ条件に合うタスクの件数を返す。 */
+export async function countTasks(userId: string, filters?: TaskFilters) {
+  const [row] = await db
+    .select({ value: count() })
+    .from(tasks)
+    .where(buildTaskConditions(userId, filters));
+  return row?.value ?? 0;
 }
 
 export async function getTasksByProject(
