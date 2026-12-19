@@ -1,3 +1,4 @@
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getBacklogItems, getCategories } from "@/usecases/backlog";
 import { getDashboardData } from "@/usecases/dashboard";
@@ -10,7 +11,7 @@ import { registerWriteTools } from "./write-tools";
 
 /**
  * MCP 経由で公開する読み取りツール。
- * userId は必ず検証済みトークン(authInfo.extra.userId)から渡し、
+ * userId は必ず検証済みトークン(ctx.http.authInfo.extra.userId)から渡し、
  * ツール引数からは受け取らない(他ユーザーのデータを覗けないようにするため)。
  */
 
@@ -28,23 +29,25 @@ function mapFeedItem(item: FeedRow) {
   };
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: mcp-handler の server 型をここで縛らない
-export function registerTools(server: any) {
-  server.tool(
+export function registerTools(server: McpServer) {
+  server.registerTool(
     "list_tasks",
-    "Lists the authenticated user's tasks. Read-only. By default returns active (not done) tasks. " +
-      "Each task includes its project name and subtask progress.",
     {
-      status: z
-        .enum(["active", "all", "todo", "in_progress", "done"])
-        .optional()
-        .describe(
-          'Filter by status. "active" (default) excludes done tasks; "all" returns every task; or pass a specific status.',
-        ),
-      priority: z
-        .enum(["all", "low", "medium", "high"])
-        .optional()
-        .describe('Filter by priority, or "all" for any priority.'),
+      description:
+        "Lists the authenticated user's tasks. Read-only. By default returns active (not done) tasks. " +
+        "Each task includes its project name and subtask progress.",
+      inputSchema: z.object({
+        status: z
+          .enum(["active", "all", "todo", "in_progress", "done"])
+          .optional()
+          .describe(
+            'Filter by status. "active" (default) excludes done tasks; "all" returns every task; or pass a specific status.',
+          ),
+        priority: z
+          .enum(["all", "low", "medium", "high"])
+          .optional()
+          .describe('Filter by priority, or "all" for any priority.'),
+      }),
     },
     withUser(async (userId, args: { status?: string; priority?: string }) => {
       const rows = await getTasks(userId, { status: args.status, priority: args.priority });
@@ -53,11 +56,13 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "get_task",
-    "Gets a single task by id, including its subtasks and project name. Read-only.",
     {
-      id: z.string().describe("The task id (uuid)."),
+      description: "Gets a single task by id, including its subtasks and project name. Read-only.",
+      inputSchema: z.object({
+        id: z.string().describe("The task id (uuid)."),
+      }),
     },
     withUser(async (userId, args: { id: string }) => {
       const row = await getTaskById(userId, args.id);
@@ -66,10 +71,12 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "list_projects",
-    "Lists the authenticated user's projects with task counts. Read-only.",
-    {},
+    {
+      description: "Lists the authenticated user's projects with task counts. Read-only.",
+      inputSchema: z.object({}),
+    },
     withUser(async (userId) => {
       const projects = await getProjects(userId);
       const withStats = await Promise.all(
@@ -90,19 +97,24 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "get_project",
-    "Gets a single project by id and its tasks. Read-only. By default returns active (not done) tasks.",
     {
-      id: z.string().describe("The project id (uuid)."),
-      status: z
-        .enum(["active", "all", "todo", "in_progress", "done"])
-        .optional()
-        .describe('Filter the project\'s tasks by status. "active" (default) excludes done tasks.'),
-      priority: z
-        .enum(["all", "low", "medium", "high"])
-        .optional()
-        .describe('Filter the project\'s tasks by priority, or "all".'),
+      description:
+        "Gets a single project by id and its tasks. Read-only. By default returns active (not done) tasks.",
+      inputSchema: z.object({
+        id: z.string().describe("The project id (uuid)."),
+        status: z
+          .enum(["active", "all", "todo", "in_progress", "done"])
+          .optional()
+          .describe(
+            'Filter the project\'s tasks by status. "active" (default) excludes done tasks.',
+          ),
+        priority: z
+          .enum(["all", "low", "medium", "high"])
+          .optional()
+          .describe('Filter the project\'s tasks by priority, or "all".'),
+      }),
     },
     withUser(async (userId, args: { id: string; status?: string; priority?: string }) => {
       const project = await getProjectById(userId, args.id);
@@ -116,20 +128,23 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "list_backlog",
-    "Lists the authenticated user's backlog items (things to read/watch/play etc). Read-only.",
     {
-      status: z
-        .enum(["all", "not_started", "in_progress", "completed"])
-        .optional()
-        .describe('Filter by status, or "all" (default).'),
-      categoryId: z.uuid().optional().describe("Filter by category id (uuid)."),
-      category: z
-        .string()
-        .min(1)
-        .optional()
-        .describe('Filter by category name (e.g. "本"). Alternative to categoryId.'),
+      description:
+        "Lists the authenticated user's backlog items (things to read/watch/play etc). Read-only.",
+      inputSchema: z.object({
+        status: z
+          .enum(["all", "not_started", "in_progress", "completed"])
+          .optional()
+          .describe('Filter by status, or "all" (default).'),
+        categoryId: z.uuid().optional().describe("Filter by category id (uuid)."),
+        category: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Filter by category name (e.g. "本"). Alternative to categoryId.'),
+      }),
     },
     withUser(async (userId, args: { status?: string; categoryId?: string; category?: string }) => {
       const [items, categories] = await Promise.all([getBacklogItems(userId), getCategories()]);
@@ -157,11 +172,14 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "list_backlog_categories",
-    "Lists the backlog categories (id and name). Read-only. " +
-      "Use the id or name as categoryId / category in create_backlog, update_backlog and list_backlog.",
-    {},
+    {
+      description:
+        "Lists the backlog categories (id and name). Read-only. " +
+        "Use the id or name as categoryId / category in create_backlog, update_backlog and list_backlog.",
+      inputSchema: z.object({}),
+    },
     withUser(async () => {
       const categories = await getCategories();
       return {
@@ -171,14 +189,16 @@ export function registerTools(server: any) {
     }),
   );
 
-  server.tool(
+  server.registerTool(
     "list_feed_items",
-    "Lists the authenticated user's feed items (from RSS/other sources). Read-only.",
     {
-      isRead: z.boolean().optional().describe("Filter by read state."),
-      isSaved: z.boolean().optional().describe("Filter by saved state."),
-      sourceId: z.string().optional().describe("Filter by feed source id (uuid)."),
-      limit: z.number().int().min(1).max(100).optional().describe("Max items (default 50)."),
+      description: "Lists the authenticated user's feed items (from RSS/other sources). Read-only.",
+      inputSchema: z.object({
+        isRead: z.boolean().optional().describe("Filter by read state."),
+        isSaved: z.boolean().optional().describe("Filter by saved state."),
+        sourceId: z.string().optional().describe("Filter by feed source id (uuid)."),
+        limit: z.number().int().min(1).max(100).optional().describe("Max items (default 50)."),
+      }),
     },
     withUser(
       async (
@@ -196,11 +216,14 @@ export function registerTools(server: any) {
     ),
   );
 
-  server.tool(
+  server.registerTool(
     "dashboard_summary",
-    "Gets a summary of the authenticated user's day: tasks due today, overdue tasks, open/completed counts, " +
-      "active projects, in-progress backlog, and unread feed count. Read-only.",
-    {},
+    {
+      description:
+        "Gets a summary of the authenticated user's day: tasks due today, overdue tasks, open/completed counts, " +
+        "active projects, in-progress backlog, and unread feed count. Read-only.",
+      inputSchema: z.object({}),
+    },
     withUser(async (userId) => {
       const d = await getDashboardData(userId);
       const mapTask = (t: (typeof d.todayTasks)[number]) => ({
