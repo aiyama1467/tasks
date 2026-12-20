@@ -18,7 +18,7 @@ export function TaskPageHeader({ projects }: TaskPageHeaderProps) {
       <div>
         <h1 className="text-2xl font-bold">タスク</h1>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <TaskFilters />
         <Button onClick={() => setShowForm(true)}>
           <Plus className="mr-2 h-4 w-4" />

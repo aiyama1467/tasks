@@ -25,7 +25,7 @@ export function TaskFilters() {
   };
 
   return (
-    <div className="flex gap-3">
+    <div className="flex flex-wrap gap-3">
       <TaskStatusSelect
         value={currentStatus}
         onValueChange={(v) => updateFilter("status", v, "active")}

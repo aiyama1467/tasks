@@ -63,7 +63,7 @@ export function BacklogBoard({ categories, items, activeCategory }: BacklogBoard
 
   return (
     <>
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <BacklogStatusSelect
             filterMode
@@ -80,7 +80,7 @@ export function BacklogBoard({ categories, items, activeCategory }: BacklogBoard
       </div>
 
       <Tabs value={activeCategory} onValueChange={handleTabChange}>
-        <TabsList>
+        <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
           {categories.map((c) => {
             const count = items.filter((i) => i.categoryId === c.id).length;
             return (

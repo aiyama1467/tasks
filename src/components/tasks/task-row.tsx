@@ -66,7 +66,7 @@ export function TaskRowComponent({ task, onEdit }: TaskRowProps) {
 
   return (
     <TableRow className={isPending ? "opacity-50" : ""}>
-      <TableCell className="font-medium">
+      <TableCell className="min-w-40 font-medium whitespace-normal wrap-anywhere">
         <div>
           <button
             type="button"
